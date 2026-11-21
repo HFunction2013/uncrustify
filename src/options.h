@@ -2001,6 +2001,11 @@ indent_min_vbrace_open;
 extern Option<bool>
 indent_vbrace_open_on_tabstop;
 
+// The number of columns to indent the body of an unbraced
+// if/for/while statement. If zero, use indent_columns.
+extern BoundedOption<unsigned, 0, 16>
+indent_unbraced_body; // = 0
+
 // How to indent after a brace followed by another token (not a newline).
 // true:  indent all contained lines to match the token
 // false: indent all contained lines to match the brace
@@ -3899,6 +3904,19 @@ align_right_cmt_same_level;
 extern BoundedOption<unsigned, 0, 200>
 align_right_cmt_at_col;
 
+// How to align a Doxygen 'after member' comment ('//!<', '///<', '/*!<' or
+// '/**<') alone on its line, continuing the trailing comment above it.
+//
+// 0: Usual comment indentation rules (default).
+// 1: Align with the comment it continues.
+// 2: Indent at the brace level.
+//
+// With 1 and 2, continuation lines count neither in align_right_cmt_span nor
+// in its budgets.
+// See documentation/align-right-cmt-doxygen-cont.txt.
+extern BoundedOption<unsigned, 0, 2>
+align_right_cmt_doxygen_cont;
+
 // The span for aligning function prototypes.
 //
 // 0: Don't align (default).
@@ -4020,6 +4038,28 @@ align_pp_define_together;
 // >0: Number of lines (including comments) between blocks
 extern BoundedOption<unsigned, 0, 5000>
 align_pp_define_span;
+
+// Maximum budget of empty lines to skip for align_pp_define_span.
+//  -1: Use the global_span_num_empty_lines budget (default).
+//   0: No budget (don't skip any empty lines).
+//  >0: Skip up to this many empty lines between candidates.
+extern BoundedOption<signed, -1, 5000>
+align_pp_define_span_num_empty_lines; // = -1
+
+// Maximum budget of preprocessor lines to skip for align_pp_define_span.
+//  -1: Use the global_span_num_pp_lines budget (default).
+//   0: No budget (don't skip any preprocessor lines).
+//  >0: Skip up to this many preprocessor lines between candidates.
+extern BoundedOption<signed, -1, 5000>
+align_pp_define_span_num_pp_lines; // = -1
+
+// Maximum budget of comment lines to skip for align_pp_define_span.
+//  -1: Use the global_span_num_cmt_lines budget (default).
+//   0: No budget (don't skip any comment lines).
+//  >0: Skip up to this many comment lines between candidates.
+extern BoundedOption<signed, -1, 5000>
+align_pp_define_span_num_cmt_lines; // = -1
+
 
 // The minimum space between label and value of a preprocessor define.
 extern BoundedOption<unsigned, 0, 16>

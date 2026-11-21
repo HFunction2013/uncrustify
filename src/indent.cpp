@@ -10,6 +10,7 @@
 
 #include "align/align.h"
 #include "align/quick_align_again.h"
+#include "align/trailing_comments.h"
 #include "ifdef_over_whole_file.h"
 #include "options.h"
 #include "options_for_QT.h"
@@ -206,7 +207,7 @@ static void list_the_frm(Chunk const *pc, const ParsingFrame &frm, int lineNumbe
 
 static void list_the_frm(Chunk const *pc, const ParsingFrame &frm, int lineNumber)
 {
-   LOG_FMT(LINDPC, "%s(%d): (%d)\n", __func__, __LINE__, lineNumber);
+   LOG_FMT(LINDPC, "%s(%d): (size is %zu), (%d)\n", __func__, __LINE__, frm.size(), lineNumber);
    LOG_FMT(LINDPC, "   -=[ pc orig line is %zu, orig col is %zu, text is '%s' ]=-, frm.size() is %zu\n",
            pc->GetOrigLine(), pc->GetOrigCol(), pc->GetLogText(), frm.size());
 
@@ -242,7 +243,7 @@ void indent_to_column(Chunk *pc, size_t column)
 }
 
 
-enum class align_mode_e : unsigned int
+enum class align_mode_e : size_t
 {
    SHIFT,     //! shift relative to the current column
    KEEP_ABS,  //! try to keep the original absolute column
@@ -1188,6 +1189,8 @@ void indent_text()
                   || pc->Is(E_Token::CT_TYPEDEF) // Issue #2675
                   || pc->Is(E_Token::CT_MACRO_OPEN)
                   || pc->Is(E_Token::CT_MACRO_CLOSE)
+                  || pc->Is(E_Token::CT_MACRO_NO_INDENT)
+                  || pc->Is(E_Token::CT_MACRO_NO_FMT_ARGS)
                   || (  language_is_set(lang_flag_e::LANG_OC)
                      && pc->IsComment()
                      && pc->GetParentType() == E_Token::CT_COMMENT_WHOLE) // Issue #2675
@@ -1319,6 +1322,9 @@ void indent_text()
             // return & throw are ended with a semicolon
             if (  pc->IsSemicolon()
                && (  (frm.top().GetOpenToken() == E_Token::CT_RETURN)
+                  || (frm.top().GetOpenToken() == E_Token::CT_CO_RETURN)
+                  || (frm.top().GetOpenToken() == E_Token::CT_CO_AWAIT)
+                  || (frm.top().GetOpenToken() == E_Token::CT_CO_YIELD)
                   || (frm.top().GetOpenToken() == E_Token::CT_THROW)))
             {
                LOG_FMT(LINDLINE, "%s(%d): pc orig line is %zu, orig col is %zu, text is '%s', type is %s\n",
@@ -1575,6 +1581,12 @@ void indent_text()
          if (indent_size > iMinIndent)
          {
             iMinIndent = indent_size;
+         }
+
+         if (options::indent_unbraced_body() != 0)
+         {
+            log_rule_B("indent_unbraced_body");
+            iMinIndent = options::indent_unbraced_body();
          }
          size_t iNewIndent = frm.prev().GetIndent() + iMinIndent;
 
@@ -1945,7 +1957,7 @@ void indent_text()
             }
             // Issue # 1620, UNI-24090.cs
             else if (  frm.prev().GetOpenChunk()->IsOnSameLine(frm.top().GetOpenChunk())
-                    && language_is_set(lang_flag_e::LANG_CS)             // Issue 4556
+                    && frm.prev().GetIndent() >= indent_size
                     && !options::indent_align_paren()
                     && frm.prev().GetOpenChunk()->IsParenOpen()
                     && !pc->TestFlags(PCF_ONE_LINER))
@@ -3192,6 +3204,9 @@ void indent_text()
          }
       }
       else if (  pc->Is(E_Token::CT_RETURN)
+              || pc->Is(E_Token::CT_CO_RETURN)
+              || pc->Is(E_Token::CT_CO_AWAIT)
+              || pc->Is(E_Token::CT_CO_YIELD)
               || (  pc->Is(E_Token::CT_THROW)
                  && pc->GetParentType() == E_Token::CT_NONE))
       {
@@ -3220,7 +3235,10 @@ void indent_text()
                log_rule_B("indent_single_after_return");
 
                if (  next->IsNewline()
-                  || (  pc->Is(E_Token::CT_RETURN)
+                  || (  (  pc->Is(E_Token::CT_RETURN)
+                        || pc->Is(E_Token::CT_CO_RETURN)
+                        || pc->Is(E_Token::CT_CO_AWAIT)
+                        || pc->Is(E_Token::CT_CO_YIELD))
                      && options::indent_single_after_return()))
                {
                   // apply normal single indentation
@@ -3452,6 +3470,9 @@ void indent_text()
             for (int i = frm.size() - 1; i >= 0; i--)
             {
                if (  frm.at(i).GetOpenToken() == E_Token::CT_RETURN
+                  || frm.at(i).GetOpenToken() == E_Token::CT_CO_RETURN
+                  || frm.at(i).GetOpenToken() == E_Token::CT_CO_AWAIT
+                  || frm.at(i).GetOpenToken() == E_Token::CT_CO_YIELD
                   || frm.at(i).GetOpenToken() == E_Token::CT_ASSIGN)
                {
                   need_workaround = true;
@@ -4471,6 +4492,18 @@ static void indent_comment(Chunk *pc, size_t col)
    LOG_FMT(LCMTIND, "%s(%d): text is '%s', orig line %zu, orig col %zu, level %zu\n",
            __func__, __LINE__, pc->ElidedText(copy), pc->GetOrigLine(), pc->GetOrigCol(), pc->GetLevel());
 
+   // indent a Doxygen 'after member' continuation at the brace level
+   log_rule_B("align_right_cmt_doxygen_cont");
+
+   if (  options::align_right_cmt_doxygen_cont() == 2
+      && is_right_comment_cont(pc))
+   {
+      LOG_FMT(LCMTIND, "%s(%d): rule 0 - Doxygen continuation at the brace level, col %zu\n",
+              __func__, __LINE__, col);
+      pc->SetFlagBits(PCF_RIGHT_COMMENT_CONT);
+      reindent_line(pc, col);
+      return;
+   }
    // force column 1 comment to column 1 if not changing them
    log_rule_B("indent_col1_comment");
 

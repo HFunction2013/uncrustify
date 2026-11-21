@@ -17,6 +17,7 @@
 #include "char_table.h"
 #include "language_names.h"
 #include "language_tools.h"
+#include "uncrustify.h"
 
 
 static constexpr int ANY_LEVEL = -1;
@@ -31,7 +32,7 @@ static constexpr int ANY_LEVEL = -1;
  *  - If not in a preprocessor, skip over any encountered preprocessor stuff
  *  - If in a preprocessor, fail to leave (return Chunk::NullChunkPtr)
  */
-enum class E_Scope : unsigned int
+enum class E_Scope : size_t
 {
    ALL,      //! search in all kind of chunks
    PREPROC,  //! search only in preprocessor chunks
@@ -41,7 +42,7 @@ enum class E_Scope : unsigned int
 /**
  * Specifies which direction or location an operation shall be performed.
  */
-enum class E_Direction : unsigned int
+enum class E_Direction : size_t
 {
    FORWARD,
    BACKWARD
@@ -154,12 +155,12 @@ public:
    /**
     * @brief Returns the tracking data of the chunk as a const reference
     */
-   const TrackList *GetTrackingData() const;
+   const TrackList_SP *GetTrackingData_SP() const;
 
    /**
     * @brief Returns the tracking data of the chunk as a modifiable reference
     */
-   TrackList * &TrackingData();
+   TrackList_SP * &TrackingData_SP();
 
    /**
     * @brief Returns the type of the parent chunk
@@ -790,6 +791,12 @@ public:
    bool IsDoxygenComment() const;
 
    /**
+    * @brief checks whether the chunk is a Doxygen 'after member' comment
+    * @return true if the chunk is a Doxygen 'after member' comment
+    */
+   bool IsDoxygenAfterMemberComment() const;
+
+   /**
     * @brief checks whether the chunk is a square bracket
     * @return true if the chunk is a square bracket
     */
@@ -1062,16 +1069,18 @@ protected:
 
 
    // --------- Data members
-   E_Token         m_type;                  //! type of the chunk itself
-   E_Token         m_parentType;            //! type of the parent chunk usually E_Token::CT_NONE
-   size_t          m_origLine;              //! line number of chunk in input file
-   size_t          m_origCol;               //! column where chunk started in the input file, is always > 0
-   size_t          m_origColEnd;            //! column where chunk ended in the input file, is always > 1
-   size_t          m_origPrevSp;            //! whitespace before this token
-   size_t          m_column;                //! column of the chunk
-   size_t          m_columnIndent;          //! if 1st chunk on a line, set to the 'indent' column, which may
+   E_Token m_type;                          //! type of the chunk itself
+   E_Token m_parentType;                    //! type of the parent chunk usually E_Token::CT_NONE
+   size_t  m_origLine;                      //! line number of chunk in input file
+   size_t  m_origCol;                       //! column where chunk started in the input file, is always > 0
+   size_t  m_origColEnd;                    //! column where chunk ended in the input file, is always > 1
+   size_t  m_origPrevSp;                    //! whitespace before this token
+   size_t  m_column;                        //! column of the chunk
+   size_t  m_columnIndent;                  //! if 1st chunk on a line, set to the 'indent' column, which may
                                             //! be less than the real column used to indent with tabs
-   size_t          m_nlCount;               //! number of newlines in E_Token::CT_NEWLINE
+   size_t  m_nlCount;                       //! number of newlines in E_Token::CT_NEWLINE
+                                            //! the member is only usable by a token with a type E_Token::CT_NEWLINE
+                                            //! or E_Token::CT_WHITESPACE
    size_t          m_nlColumn;              //! column of the subsequent newline entries(all of them should have the same column)
    size_t          m_level;                 //! nest level in {, (, or [. Only to help vim command }
    size_t          m_braceLevel;            //! nest level in braces only
@@ -1087,7 +1096,7 @@ protected:
    Chunk           *m_parent;               //! pointer to parent chunk (not always set)
 
    UncText         m_text;                  //! the token text
-   TrackList       *m_trackingList;         //! for debugging purpose only
+   TrackList_SP    *m_trackingList_SP;      //! for debugging purpose only, for Space option(s)
 
 
 private:
@@ -1187,15 +1196,15 @@ inline UncText &Chunk::Text()
 }
 
 
-inline const TrackList *Chunk::GetTrackingData() const
+inline const TrackList_SP *Chunk::GetTrackingData_SP() const
 {
-   return(m_trackingList);
+   return(m_trackingList_SP);
 }
 
 
-inline TrackList * &Chunk::TrackingData()
+inline TrackList_SP * &Chunk::TrackingData_SP()
 {
-   return(m_trackingList);
+   return(m_trackingList_SP);
 }
 
 
@@ -1266,6 +1275,13 @@ inline size_t Chunk::GetOrigLine() const
 inline void Chunk::SetOrigLine(size_t line)
 {
 #ifdef DEBUG
+   if (line == 0)
+   {
+      fprintf(stderr, "%s(%d): the input is %zu\n", __func__, __LINE__, line);
+      log_flush(true);
+      exit(EX_SOFTWARE);
+   }
+
    if (line > uncrustify::limits::TOO_BIG_VALUE)
    {
       fprintf(stderr, "%s(%d): the input parameter is too big %zu\n",
@@ -1406,7 +1422,31 @@ inline void Chunk::SetNlCount(size_t cnt)
       exit(EX_SOFTWARE);
    }
 #endif
+
+#ifdef DEBUG
+   E_Token tok = this->GetType();
+
+   if (  tok == E_Token::CT_NEWLINE
+      || tok == E_Token::CT_NL_CONT
+      || tok == E_Token::CT_COMMENT_MULTI
+      || tok == E_Token::CT_COMMENT_CPP
+      || tok == E_Token::CT_STRING_MULTI)
+   {
+      // it is allowed to set the value of m_nlCount for those token
+      m_nlCount = cnt;
+   }
+   else
+   {
+      // Issue #4550
+      // see also <uncrustify/documentation>/Chunk_NlCount.txt
+      fprintf(stderr, "%s(%d): it is not allowed to set the value of m_nlCount for this token CT_%s\n",
+              __func__, __LINE__, get_token_name(tok));
+      log_flush(true);
+      exit(EX_SOFTWARE);
+   }
+#else /* DEBUG */
    m_nlCount = cnt;
+#endif /* DEBUG */
 }
 
 

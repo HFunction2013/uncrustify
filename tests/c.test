@@ -178,6 +178,7 @@
 00408  c/star-style-1.cfg                               c/star-style.c
 00409  c/star-style-2.cfg                               c/star-style.c
 
+00410  c/align_typedef_gap-3_span-5.cfg                 c/align-typedef-multiline.c
 00411  c/align_typedef_gap-3_span-5.cfg                 c/align-typedef.c
 00412  c/align_typedef_gap-3_span-5.cfg                 c/align-typedef.c
 00413  c/align_typedef_func-1.cfg                       c/align-typedef.c
@@ -577,6 +578,7 @@
 10112  c/mod_int-remove-right.cfg                       c/int-types.c
 10113  c/mod_int-remove-all.cfg                         c/int-types.c
 10114  c/Issue_3989.cfg                                 c/Issue_3989.c
+10115  c/pp_indent_in_guard-f.cfg                       c/include-guard.h
 
 10120  c/sp_after_sparen-i.cfg                          c/sp_after_sparen.c
 10121  c/sp_after_sparen-a.cfg                          c/sp_after_sparen.c
@@ -774,3 +776,42 @@
 10274  common/global_align_span_right_cmt_num_lines-1.cfg c/align_right_cmt_span_num_mixed.c
 10275  common/global_align_span_right_cmt_num_lines-2.cfg c/align_right_cmt_span_num_mixed.c
 10276  common/global_align_span_right_cmt_num_lines-3.cfg c/align_right_cmt_span_num_mixed.c
+10277  common/align_pp_define_span_num_empty-1.cfg        c/align_pp_define_span_mixed.c
+10278  common/align_pp_define_span_num_empty-2.cfg        c/align_pp_define_span_mixed.c
+10279  common/align_pp_define_span_num_empty-3.cfg        c/align_pp_define_span_mixed.c
+10280  common/align_pp_define_span_num_pp-1.cfg           c/align_pp_define_span_mixed.c
+10281  common/align_pp_define_span_num_pp-2.cfg           c/align_pp_define_span_mixed.c
+10282  common/align_pp_define_span_num_pp-3.cfg           c/align_pp_define_span_mixed.c
+10283  common/align_pp_define_span_num_cmt-1.cfg          c/align_pp_define_span_mixed.c
+10284  common/align_pp_define_span_num_cmt-2.cfg          c/align_pp_define_span_mixed.c
+10285  common/align_pp_define_span_num_cmt-3.cfg          c/align_pp_define_span_mixed.c
+10286  common/align_pp_define_span_num_mixed-1.cfg        c/align_pp_define_span_mixed.c
+10287  common/align_pp_define_span_num_mixed-2.cfg        c/align_pp_define_span_mixed.c
+10288  common/align_pp_define_span_num_mixed-3.cfg        c/align_pp_define_span_mixed.c
+10289  common/align_pp_define_span_num_mixed-4.cfg        c/align_pp_define_span_mixed.c
+10290  common/align_pp_define_span_num_mixed-5.cfg        c/align_pp_define_span_mixed.c
+10291  common/align_pp_define_span_num_mixed-6.cfg        c/align_pp_define_span_mixed.c
+10292  common/global_align_span_pp_define_num_lines-1.cfg c/align_pp_define_span_mixed.c
+10293  common/global_align_span_pp_define_num_lines-2.cfg c/align_pp_define_span_mixed.c
+10294  common/global_align_span_pp_define_num_lines-3.cfg c/align_pp_define_span_mixed.c
+10295  common/sort_include_delimiters.cfg                 c/sort_include_delimiters.c
+10296  c/Issue_4767.cfg                                   c/Issue_4767.c
+10297  c/Issue_4767.cfg                                   c/Issue_4767_mixed.c
+10298  c/Issue_4767.cfg                                   c/Issue_4767_union.c
+10299  c/Issue_4767.cfg                                   c/Issue_4767_enum.c
+10301  c/attr_prefix.cfg                                  c/attr_prefix.c
+10302  c/attr_prefix_func_pre_blank.cfg                   c/attr_prefix_func_pre_blank.c
+10303  c/Issue_4794_var_def_blk.cfg                       c/Issue_4794_multiword_proto.c
+10304  c/Issue_4795_union_c.cfg                           c/Issue_4795_union_c.c
+10305  c/Issue_4790.cfg                                   c/Issue_4790.c
+10306  c/Issue_4790-2.cfg                                 c/Issue_4790.c
+
+# align_right_cmt_doxygen_cont
+10307  common/align_right_cmt_doxygen_cont-1.cfg          c/align_right_cmt_doxygen_cont.c
+10308  common/align_right_cmt_doxygen_cont-2.cfg          c/align_right_cmt_doxygen_cont.c
+10309  common/align_right_cmt_doxygen_cont-3.cfg          c/align_right_cmt_doxygen_cont.c
+10310  common/align_right_cmt_doxygen_cont-4.cfg          c/align_right_cmt_doxygen_cont.c
+10311  common/align_right_cmt_doxygen_cont-5.cfg          c/align_right_cmt_doxygen_cont.c
+
+# Issue 4750
+10312  c/Issue_4750.cfg                                   c/Issue_4750.c

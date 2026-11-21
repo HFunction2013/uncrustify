@@ -52,8 +52,8 @@ void Chunk::CopyFrom(const Chunk &o)
    m_prev   = Chunk::NullChunkPtr;
    m_parent = Chunk::NullChunkPtr;
 
-   m_text         = o.m_text;
-   m_trackingList = o.m_trackingList;
+   m_text            = o.m_text;
+   m_trackingList_SP = o.m_trackingList_SP;
 } // Chunk::CopyFrom
 
 
@@ -87,7 +87,7 @@ void Chunk::Reset()
 
    // for debugging purpose only
    m_text.clear();
-   m_trackingList = nullptr;
+   m_trackingList_SP = nullptr;
 } // Chunk::Reset
 
 
@@ -887,6 +887,19 @@ bool Chunk::IsDoxygenComment() const
 } // Chunk::IsDoxygenComment
 
 
+bool Chunk::IsDoxygenAfterMemberComment() const
+{
+   if (!IsComment())
+   {
+      return(false);
+   }
+   return(  GetText().startswith("//!<")
+         || GetText().startswith("///<")
+         || GetText().startswith("/*!<")
+         || GetText().startswith("/**<"));
+} // Chunk::IsDoxygenAfterMemberComment
+
+
 bool Chunk::IsTypeDefinition() const
 {
    return(  Is(E_Token::CT_TYPE)
@@ -949,7 +962,17 @@ size_t Chunk::GetNlCountFiltered(LineSkipConfig &skip) const
 
       // 2. Handle preprocessor lines (the line *after* the newline chunk)
       // We assume a newline precedes a single line type (PP, Comment, or regular code).
-      if (next->IsPreproc() && skip.pp_lines > 0)
+      // When pp_excludes_define is set, #define lines are NOT counted as PP lines because
+      // they are the alignment target itself, not an intervening directive.
+      // In the token stream a #define line starts with CT_PREPROC (#) followed by
+      // CT_PP_DEFINE (define), so we look one token ahead to distinguish it from other
+      // PP lines (#ifdef, #endif, #pragma, …).
+      const bool is_define_line = skip.pp_excludes_define
+                                  && next->Is(E_Token::CT_PREPROC)
+                                  && next->GetNext()->Is(E_Token::CT_PP_DEFINE);
+      const bool is_pp_line = next->IsPreproc() && !is_define_line;
+
+      if (is_pp_line && skip.pp_lines > 0)
       {
          --skip.pp_lines;
          --nl_count; // Consume this newline from the count

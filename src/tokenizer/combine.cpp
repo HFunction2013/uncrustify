@@ -98,6 +98,54 @@ static void handle_oc_block_type(Chunk *pc);
 
 
 /**
+ * Issue #4782: test whether the template argument list closed by
+ * 'angle_close' (a CT_ANGLE_CLOSE chunk) genuinely begins its enclosing
+ * statement -- i.e. this is a declaration ('array<int>^ Name', optionally
+ * behind a bounded run of declaration-prefix qualifiers like 'static'),
+ * as opposed to being embedded inside an expression that already started
+ * elsewhere ('int y = Mask<4> ^ Mask<8>;', 'return Mask<4> ^ Mask<8>;').
+ *
+ * Both shapes present the exact same immediate token sequence at the '^'
+ * that may follow (CT_ANGLE_CLOSE, then CT_CARET) -- PCF_EXPR_START alone
+ * cannot tell them apart, since it is (correctly) set on the token after
+ * *any* '>', including one that merely continues an already-open
+ * expression. PCF_STMT_START, in contrast, is only ever set on the one
+ * token that truly begins a statement, so walking back from the template
+ * name to see whether it (or a qualifier ahead of it) carries that flag
+ * is sufficient to distinguish the two cases without any semantic
+ * (type-vs-value) knowledge of the template itself.
+ *
+ * @param angle_close  the CT_ANGLE_CLOSE chunk that a '^' or '%' may
+ *                     immediately follow
+ */
+static bool angle_close_starts_declaration(Chunk const *angle_close)
+{
+   Chunk const *angle_open = angle_close->GetOpeningParen();
+
+   if (angle_open->IsNullChunk())
+   {
+      return(false);
+   }
+   Chunk const *pc = angle_open->GetPrevNcNnlNi();   // the template name itself
+
+   while (pc->IsNotNullChunk())
+   {
+      if (pc->TestFlags(PCF_STMT_START))
+      {
+         return(true);
+      }
+      pc = pc->GetPrevNcNnlNi();
+
+      if (pc->IsNot(E_Token::CT_QUALIFIER))
+      {
+         return(false);
+      }
+   }
+   return(false);
+} // angle_close_starts_declaration
+
+
+/**
  * Process an ObjC message spec/dec
  *
  * Specs:
@@ -612,6 +660,61 @@ static bool handle_rvalue_angle_close(Chunk const *prev, Chunk *pc)
          }
       }
 
+      // Detect a [...] (...) {...} lambda and exclude default arguments before
+      // preserving && as an rvalue reference in its parameter list.
+      if (  pc->GetLevel() > 0
+         && (  next->Is(E_Token::CT_WORD)
+            || next->Is(E_Token::CT_TYPE)))
+      {
+         Chunk const *after_name = next->GetNextNcNnl();
+
+         if (  after_name->Is(E_Token::CT_COMMA)
+            || after_name->IsParenClose()
+            || after_name->Is(E_Token::CT_ASSIGN))
+         {
+            Chunk const *paren_close = pc->GetNextType(E_Token::CT_FPAREN_CLOSE, pc->GetLevel() - 1);
+
+            if (paren_close->IsNullChunk())
+            {
+               paren_close = pc->GetNextType(E_Token::CT_PAREN_CLOSE, pc->GetLevel() - 1);
+            }
+            Chunk const *paren_open = paren_close->GetOpeningParen();
+            Chunk const *sq_close   = paren_open->GetPrevNcNnlNi();
+            Chunk const *br_open    = paren_close->GetNextNcNnl();
+
+            bool        is_default_arg = false;
+
+            for (Chunk const *tmp = pc->GetPrevNcNnlNi();
+                 tmp->IsNotNullChunk() && tmp != paren_open;
+                 tmp = tmp->GetPrevNcNnlNi())
+            {
+               if (tmp->GetLevel() != pc->GetLevel())
+               {
+                  continue;
+               }
+
+               if (tmp->Is(E_Token::CT_ASSIGN))
+               {
+                  is_default_arg = true;
+                  break;
+               }
+
+               if (tmp->Is(E_Token::CT_COMMA))
+               {
+                  break;
+               }
+            }
+
+            if (  !is_default_arg
+               && sq_close->Is(E_Token::CT_SQUARE_CLOSE)
+               && br_open->Is(E_Token::CT_BRACE_OPEN))
+            {
+               pc->SetType(E_Token::CT_BYREF);
+               return(true);
+            }
+         }
+      }
+
       // Don't convert && to BYREF if we're inside statement parentheses (if, while, for, etc.)
       // and not in a clear template type context
       if (pc->TestFlags(PCF_IN_SPAREN))
@@ -627,7 +730,9 @@ static bool handle_rvalue_angle_close(Chunk const *prev, Chunk *pc)
       if (  pc->GetLevel() > pc->GetBraceLevel()
          && (  next->Is(E_Token::CT_WORD)
             || next->Is(E_Token::CT_TYPE)
-            || next->Is(E_Token::CT_DC_MEMBER)))   // ::namespace
+            || next->Is(E_Token::CT_DC_MEMBER)   // ::namespace
+            || next->Is(E_Token::CT_DECLTYPE)
+            || next->Is(E_Token::CT_SIZEOF)))
       {
          LOG_FMT(LFCNR, "%s(%d): orig line is %zu, orig col is %zu - && after > inside parens followed by expression term, keeping as BOOL\n",
                  __func__, __LINE__, pc->GetOrigLine(), pc->GetOrigCol());
@@ -1242,7 +1347,10 @@ static bool handle_rvalue_namespace_qualified(Chunk const *prev, Chunk *pc, Chun
       || chain_start->Is(E_Token::CT_ARITH)        // +, -, *, /, %, etc.
       || chain_start->Is(E_Token::CT_BOOL)         // ||, &&
       || chain_start->Is(E_Token::CT_ASSIGN)       // =, +=, -=, etc.
-      || chain_start->Is(E_Token::CT_RETURN))      // return Foo::a && bar
+      || chain_start->Is(E_Token::CT_RETURN)       // return Foo::a && bar
+      || chain_start->Is(E_Token::CT_CO_RETURN)
+      || chain_start->Is(E_Token::CT_CO_AWAIT)
+      || chain_start->Is(E_Token::CT_CO_YIELD))
    {
       return(false);
    }
@@ -2443,8 +2551,19 @@ void do_symbol_check(Chunk *prev, Chunk *pc, Chunk *next)
    {
       if (pc->Is(E_Token::CT_CARET))
       {
-         if (  pc->TestFlags(PCF_EXPR_START)
-            || pc->TestFlags(PCF_IN_PREPROC))
+         // Issue #4782: a '^' immediately following the closing '>' of a
+         // template argument list (e.g. 'array<int>^', a C++/CLI handle
+         // suffix, or 'Mask<4> ^ [](){ ... }()' in plain C++14) is not a
+         // fresh expression -- it's continuing the type/value that the
+         // template-close just finished. The generic post-'>' expression-
+         // boundary reset stamps PCF_EXPR_START on it anyway, which would
+         // otherwise make it look like a legitimate Objective-C block
+         // literal start ('^ RTYPE ( ARGS ) { BODY }').
+         Chunk const *prev_nc = pc->GetPrevNcNnlNi();
+
+         if (  (  pc->TestFlags(PCF_EXPR_START)
+               || pc->TestFlags(PCF_IN_PREPROC))
+            && prev_nc->IsNot(E_Token::CT_ANGLE_CLOSE))
          {
             handle_oc_block_literal(pc);
             return;
@@ -2641,6 +2760,22 @@ void do_symbol_check(Chunk *prev, Chunk *pc, Chunk *next)
       if (tmp->Is(E_Token::CT_ELLIPSIS))
       {
          tmp->SetParentType(E_Token::CT_SIZEOF);
+      }
+      return;
+   }
+
+   // C++20 co_await / co_yield are operators, not function calls:
+   // the parenthesis of co_await (x) must stay a plain parenthesis so that
+   // sp_return_paren applies instead of sp_func_call_paren
+   if (  (  pc->Is(E_Token::CT_CO_AWAIT)
+         || pc->Is(E_Token::CT_CO_YIELD))
+      && language_is_set(lang_flag_e::LANG_CPP))
+   {
+      Chunk *tmp = pc->GetNextNcNnl();
+
+      if (tmp->IsParenOpen())
+      {
+         set_paren_parent(tmp, pc->GetType());
       }
       return;
    }
@@ -3231,7 +3366,8 @@ void do_symbol_check(Chunk *prev, Chunk *pc, Chunk *next)
 
       if (  language_is_set(lang_flag_e::LANG_CPP)
          && pc->Is(E_Token::CT_CARET)
-         && prev->Is(E_Token::CT_ANGLE_CLOSE))
+         && prev->Is(E_Token::CT_ANGLE_CLOSE)
+         && angle_close_starts_declaration(prev))   // Issue #4782
       {
          pc->SetType(E_Token::CT_PTR_TYPE);
       }
@@ -3273,9 +3409,10 @@ void do_symbol_check(Chunk *prev, Chunk *pc, Chunk *next)
 
       else if (pc->Is(E_Token::CT_CARET))
       {
-         if (  language_is_set(lang_flag_e::LANG_C)
-            || language_is_set(lang_flag_e::LANG_CPP)
-            || language_is_set(lang_flag_e::LANG_OC))
+         if (  (  language_is_set(lang_flag_e::LANG_C)
+               || language_is_set(lang_flag_e::LANG_CPP)
+               || language_is_set(lang_flag_e::LANG_OC))
+            && prev->IsNot(E_Token::CT_ANGLE_CLOSE))   // Issue #4782
          {
             // This is likely the start of a block literal
             handle_oc_block_literal(pc);
@@ -3336,6 +3473,9 @@ void do_symbol_check(Chunk *prev, Chunk *pc, Chunk *next)
       else if (  prev->Is(E_Token::CT_DECLTYPE)
               || prev->Is(E_Token::CT_SIZEOF)
               || prev->Is(E_Token::CT_DELETE)
+              || prev->Is(E_Token::CT_CO_AWAIT)
+              || prev->Is(E_Token::CT_CO_YIELD)
+              || prev->Is(E_Token::CT_CO_RETURN)
               || pc->GetParentType() == E_Token::CT_SIZEOF)
       {
          pc->SetType(E_Token::CT_DEREF);
@@ -3410,7 +3550,10 @@ void do_symbol_check(Chunk *prev, Chunk *pc, Chunk *next)
                }
                else if (  tmp->Is(E_Token::CT_ASSIGN)
                        || tmp->Is(E_Token::CT_FUNC_CALL)
-                       || tmp->Is(E_Token::CT_RETURN))
+                       || tmp->Is(E_Token::CT_RETURN)
+                       || tmp->Is(E_Token::CT_CO_RETURN)
+                       || tmp->Is(E_Token::CT_CO_AWAIT)
+                       || tmp->Is(E_Token::CT_CO_YIELD))
                {
                   is_multiplication = true;
                   break;
@@ -4023,7 +4166,7 @@ void fix_symbols()
                if (tmp->Is(E_Token::CT_WORD))
                {
                   tmp->SetFlagBits(PCF_STMT_START | PCF_EXPR_START);
-                  log_ruleStart("start statement/ expression", tmp);
+                  //log_ruleStart("start statement/ expression", tmp);
                   break;
                }
                tmp = tmp->GetNextNcNnl();
@@ -4039,7 +4182,30 @@ void fix_symbols()
          if (tmp->Is(E_Token::CT_WORD))
          {
             tmp->SetFlagBits(PCF_STMT_START | PCF_EXPR_START);
-            log_ruleStart("start statement/ expression", tmp);
+            //log_ruleStart("start statement/ expression", tmp);
+         }
+         // Issue #4777: brace_cleanup() gives the statement start to whatever
+         // follows an attribute chunk. For '[[...]]' that is the declaration
+         // itself, but for '__attribute__((...))' it is the '(' -- so hand the
+         // statement start to the first chunk after the whole prefix, as for
+         // '[[...]]', or a declaration introduced by it is never recognized.
+         Chunk *first = pc->GetNextNcNnl();
+
+         if (first->TestFlags(PCF_STMT_START))
+         {
+            Chunk *after = skip_attr_prefix(pc);
+
+            if (  after->IsNotNullChunk()
+               && !after->TestFlags(PCF_STMT_START)
+               && (  after->Is(E_Token::CT_TYPE)
+                  || after->Is(E_Token::CT_QUALIFIER)
+                  || after->Is(E_Token::CT_TYPENAME)
+                  || after->Is(E_Token::CT_DC_MEMBER)
+                  || after->Is(E_Token::CT_WORD)))
+            {
+               after->SetFlagBits(PCF_STMT_START | PCF_EXPR_START);
+               //log_ruleStart("start statement/ expression", after);
+            }
          }
       }
 
@@ -4060,14 +4226,18 @@ void fix_symbols()
               __func__, __LINE__, pc->GetOrigLine(), pc->GetOrigCol(), pc->ElidedText(copy), get_token_name(pc->GetType()), get_token_name(pc->GetParentType()));
       log_pcf_flags(LFCNR, pc->GetFlags());
 
+      // Issue #4777: '__declspec(...)' and 'alignas(...)' lead the statement,
+      // so judge it by what follows such a prefix
+      Chunk *decl_start = skip_attr_prefix(pc);
+
       if (  (square_level < 0)
          && pc->TestFlags(PCF_STMT_START)
-         && (  pc->Is(E_Token::CT_QUALIFIER)
-            || pc->Is(E_Token::CT_TYPE)
-            || pc->Is(E_Token::CT_TYPENAME)
-            || pc->Is(E_Token::CT_DC_MEMBER)          // Issue #2478
-            || (  pc->Is(E_Token::CT_WORD)
-               && !pc->TestFlags(PCF_IN_CONDITIONAL)  // Issue #3558
+         && (  decl_start->Is(E_Token::CT_QUALIFIER)
+            || decl_start->Is(E_Token::CT_TYPE)
+            || decl_start->Is(E_Token::CT_TYPENAME)
+            || decl_start->Is(E_Token::CT_DC_MEMBER)          // Issue #2478
+            || (  decl_start->Is(E_Token::CT_WORD)
+               && !decl_start->TestFlags(PCF_IN_CONDITIONAL)  // Issue #3558
 //               && language_is_set(lang_flag_e::LANG_CPP)
                   )
                )
@@ -4097,6 +4267,8 @@ static void process_returns_and_throws()
    while (pc->IsNotNullChunk())
    {
       if (  pc->Is(E_Token::CT_RETURN)
+         || pc->Is(E_Token::CT_CO_RETURN)
+         || pc->Is(E_Token::CT_CO_YIELD)
          || pc->Is(E_Token::CT_THROW))
       {
          pc = process_return_or_throw(pc);
@@ -4118,7 +4290,11 @@ static Chunk *process_return_or_throw(Chunk *pc)
    const char *mod_paren_name;
    iarf_e     mod_paren_value;
 
-   if (pc->Is(E_Token::CT_RETURN))
+   // co_yield is a statement like return and reuses the same options.
+   // co_await is an expression operator and is handled elsewhere
+   if (  pc->Is(E_Token::CT_RETURN)
+      || pc->Is(E_Token::CT_CO_RETURN)
+      || pc->Is(E_Token::CT_CO_YIELD))
    {
       nl_expr_name    = "nl_return_expr";
       nl_expr_value   = options::nl_return_expr();
@@ -4542,6 +4718,9 @@ static void handle_cpp_lambda(Chunk *sq_o)
          && prev->IsNot(E_Token::CT_BRACE_OPEN)
          && prev->IsNot(E_Token::CT_SEMICOLON)
          && prev->IsNot(E_Token::CT_RETURN)
+         && prev->IsNot(E_Token::CT_CO_RETURN)
+         && prev->IsNot(E_Token::CT_CO_AWAIT)
+         && prev->IsNot(E_Token::CT_CO_YIELD)
          && prev->IsNot(E_Token::CT_ARITH)
          && prev->IsNot(E_Token::CT_POS)))
    {
@@ -4831,7 +5010,7 @@ Chunk *skip_template_next(Chunk *ang_open)
 
 static void handle_oc_class(Chunk *pc)
 {
-   enum class angle_state_e : unsigned int
+   enum class angle_state_e : size_t
    {
       NONE  = 0,
       OPEN  = 1, // '<' found
@@ -4979,7 +5158,7 @@ static void handle_oc_class(Chunk *pc)
          {
             tmp->SetType(E_Token::CT_OC_SCOPE);
             tmp->SetFlagBits(PCF_STMT_START);
-            log_ruleStart("start statement", tmp);
+            //log_ruleStart("start statement", tmp);
             hit_scope = true;
          }
       }
@@ -5888,7 +6067,7 @@ static void handle_cs_square_stmt(Chunk *os)
    if (tmp->IsNotNullChunk())
    {
       tmp->SetFlagBits(PCF_STMT_START | PCF_EXPR_START);
-      log_ruleStart("start statement/ expression", tmp);
+      //log_ruleStart("start statement/ expression", tmp);
    }
 } // handle_cs_square_stmt
 

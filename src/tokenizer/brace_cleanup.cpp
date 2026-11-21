@@ -381,7 +381,7 @@ static void parse_cleanup(BraceState &braceState, ParsingFrame &frm, Chunk *pc)
               __func__, __LINE__, pc->GetOrigLine(), pc->GetLogText(),
               pc->TestFlags(PCF_STMT_START) ? "statement" : "expression", frm.GetStmtCount(),
               frm.GetExprCount());
-      pc->TestFlags(PCF_STMT_START) ? log_ruleStart("start statement", pc) : log_ruleStart("start expression", pc);
+      //pc->TestFlags(PCF_STMT_START) ? log_ruleStart("start statement", pc) : log_ruleStart("start expression", pc);
    }
    frm.SetStmtCount(frm.GetStmtCount() + 1);
    frm.SetExprCount(frm.GetExprCount() + 1);
@@ -625,6 +625,7 @@ static void parse_cleanup(BraceState &braceState, ParsingFrame &frm, Chunk *pc)
                || prev->Is(E_Token::CT_SWITCH)
                || prev->Is(E_Token::CT_CATCH)
                || prev->Is(E_Token::CT_SYNCHRONIZED)
+               || prev->Is(E_Token::CT_USING_STMT)
                || prev->Is(E_Token::CT_D_VERSION)
                || prev->Is(E_Token::CT_D_VERSION_IF)
                || prev->Is(E_Token::CT_D_SCOPE)
@@ -669,6 +670,14 @@ static void parse_cleanup(BraceState &braceState, ParsingFrame &frm, Chunk *pc)
                     && language_is_set(lang_flag_e::LANG_CPP))
             {
                parentType = E_Token::CT_RETURN;
+            }
+            // C++20 coroutine keywords keep themselves as the parent type
+            else if (  (  prev->Is(E_Token::CT_CO_RETURN)
+                       || prev->Is(E_Token::CT_CO_AWAIT)
+                       || prev->Is(E_Token::CT_CO_YIELD))
+                    && language_is_set(lang_flag_e::LANG_CPP))
+            {
+               parentType = prev->GetType();
             }
             // Carry through E_Token::CT_ENUM parent in NS_ENUM (type, name) {
             // only to help the vim command }
@@ -906,6 +915,9 @@ static void parse_cleanup(BraceState &braceState, ParsingFrame &frm, Chunk *pc)
       || pc->Is(E_Token::CT_ANGLE_OPEN)
       || pc->Is(E_Token::CT_ANGLE_CLOSE)
       || pc->Is(E_Token::CT_RETURN)
+      || pc->Is(E_Token::CT_CO_AWAIT)
+      || pc->Is(E_Token::CT_CO_YIELD)
+      || pc->Is(E_Token::CT_CO_RETURN)
       || pc->Is(E_Token::CT_THROW)
       || pc->Is(E_Token::CT_GOTO)
       || pc->Is(E_Token::CT_CONTINUE)

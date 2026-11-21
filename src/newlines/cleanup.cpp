@@ -282,7 +282,7 @@ void newlines_cleanup_braces(bool first)
             if (pc->GetLevel() == pc->GetBraceLevel())
             {
                log_rule_B("nl_class_brace");
-               log_ruleNL("nl_class_brace", pc);
+               //log_ruleNL("nl_class_brace", pc);
                newlines_do_else(pc->GetPrevNnl(), options::nl_class_brace());
             }
             break;
@@ -470,7 +470,7 @@ void newlines_cleanup_braces(bool first)
               && options::nl_type_brace_init_lst_open() == IARF_IGNORE
               && options::nl_type_brace_init_lst_close() == IARF_IGNORE))
          {
-            log_ruleNL("nl_type_brace_init_lst_close", pc);
+            //log_ruleNL("nl_type_brace_init_lst_close", pc);
             newlines_brace_pair(pc);
          }
 
@@ -557,7 +557,7 @@ void newlines_cleanup_braces(bool first)
             && options::nl_type_brace_init_lst_close() != IARF_IGNORE)
          {
             // Handle unnamed temporary direct-list-initialization
-            log_ruleNL("nl_after_brace_close", pc);
+            //log_ruleNL("nl_after_brace_close", pc);
             newline_iarf_pair(pc->GetPrevNnl(), pc,
                               options::nl_type_brace_init_lst_close(), true);
          }
@@ -859,7 +859,9 @@ void newlines_cleanup_braces(bool first)
              */
          }
       }
-      else if (pc->Is(E_Token::CT_RETURN))
+      else if (  pc->Is(E_Token::CT_RETURN)
+              || pc->Is(E_Token::CT_CO_RETURN)
+              || pc->Is(E_Token::CT_CO_YIELD))
       {
          log_rule_B("nl_before_return");
 
@@ -1271,7 +1273,20 @@ void newlines_cleanup_braces(bool first)
       }
    }
 
-   newline_var_def_blk(Chunk::GetHead());
+   // newline_var_def_blk() is a no-op unless one of these is enabled, so skip
+   // the full-file scan when they are all disabled
+   if (  options::nl_var_def_blk_end_func_top() > 0
+      || options::nl_var_def_blk_start() > 0
+      || options::nl_var_def_blk_end() > 0
+      || options::nl_var_def_blk_in() > 0)
+   {
+      log_rule_B("nl_var_def_blk_end_func_top");
+      log_rule_B("nl_var_def_blk_start");
+      log_rule_B("nl_var_def_blk_end");
+      log_rule_B("nl_var_def_blk_in");
+
+      newline_var_def_blk(Chunk::GetHead());
+   }
 } // newlines_cleanup_braces
 
 

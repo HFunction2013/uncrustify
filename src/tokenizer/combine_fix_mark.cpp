@@ -485,6 +485,34 @@ void fix_typedef(Chunk const *start)
    Chunk *the_type = Chunk::NullChunkPtr;
    Chunk *last_op  = Chunk::NullChunkPtr;
 
+   // Look ahead for a nested class/enum/struct/union body, so its member
+   // declarations can be excluded from PCF_IN_TYPEDEF below (Issue #4767).
+   Chunk *body_open  = Chunk::NullChunkPtr;
+   Chunk *body_close = Chunk::NullChunkPtr;
+
+   {
+      Chunk *look = start->GetNextNcNnl(E_Scope::PREPROC);
+
+      if (  look->Is(E_Token::CT_ENUM)
+         || look->Is(E_Token::CT_STRUCT)
+         || look->Is(E_Token::CT_UNION)
+         || look->Is(E_Token::CT_CLASS))
+      {
+         Chunk *tag_next = look->GetNextNcNnl(E_Scope::PREPROC);
+
+         if (tag_next->Is(E_Token::CT_TYPE))
+         {
+            tag_next = tag_next->GetNextNcNnl(E_Scope::PREPROC);
+         }
+
+         if (tag_next->Is(E_Token::CT_BRACE_OPEN))
+         {
+            body_open  = tag_next;
+            body_close = body_open->GetClosingParen(E_Scope::PREPROC);
+         }
+      }
+   }
+
    /*
     * Mark everything in the typedef and scan for ")(", which makes it a
     * function type
@@ -494,6 +522,19 @@ void fix_typedef(Chunk const *start)
         ; next = next->GetNextNcNnl(E_Scope::PREPROC))
    {
       next->SetFlagBits(PCF_IN_TYPEDEF);
+
+      if (  next == body_open
+         && body_close->IsNotNullChunk())
+      {
+         // Members of a nested class/enum/struct/union body are independent
+         // declarations, not part of the typedef's own declarator — do not
+         // propagate PCF_IN_TYPEDEF into them (Issue #4767). The delimiting
+         // braces themselves keep the flag (sp_brace_typedef and friends
+         // rely on it), only their contents are excluded.
+         body_close->SetFlagBits(PCF_IN_TYPEDEF);
+         next = body_close;
+         continue;
+      }
 
       if (start->GetLevel() == next->GetLevel())
       {
@@ -669,9 +710,24 @@ Chunk *fix_variable_definition(Chunk *start)
    ChunkStack cs;
    int        ref_idx;
 
+   // Issue #4750: a definition that starts inside a preprocessor directive,
+   // e.g. in the body of a #define, ends with that directive
+   const bool in_preproc   = start->TestFlags(PCF_IN_PREPROC);
+   bool       left_preproc = false;
+
    LOG_FMT(LFVD, "%s(%d): start at pc orig line is %zu, orig col is %zu\n",
            __func__, __LINE__, pc->GetOrigLine(), pc->GetOrigCol());
    log_pcf_flags(LFCNR, pc->GetFlags());
+
+   // Issue #4777: a leading '__declspec(...)', '[[...]]', '__attribute__((...))'
+   // or 'alignas(...)' isn't part of the type/name run
+   pc = skip_attr_prefix(pc);
+
+   if (pc->IsNullChunk())
+   {
+      LOG_FMT(LFVD, "%s(%d): pc is null chunk\n", __func__, __LINE__);
+      return(Chunk::NullChunkPtr);
+   }
 
    // Scan for words and types and stars oh my!
    while (  pc->Is(E_Token::CT_TYPE)
@@ -686,6 +742,7 @@ Chunk *fix_variable_definition(Chunk *start)
       LOG_FMT(LFVD, "%s(%d):   1:text '%s', type is %s\n",
               __func__, __LINE__, pc->GetLogText(), get_token_name(pc->GetType()));
       cs.Push_Back(pc);
+      Chunk const *last = pc;
       pc = pc->GetNextNcNnl();
 
       if (pc->IsNullChunk())
@@ -696,6 +753,15 @@ Chunk *fix_variable_definition(Chunk *start)
       LOG_FMT(LFVD, "%s(%d):   2:text '%s', type is %s\n",
               __func__, __LINE__, pc->GetLogText(), get_token_name(pc->GetType()));
 
+      // Issue #4750: do not scan on from the end of a directive into the
+      // code that follows it
+      if (  in_preproc
+         && last->GetNextNcNnl(E_Scope::PREPROC)->IsNullChunk())
+      {
+         LOG_FMT(LFVD, "%s(%d): end of the preprocessor directive\n", __func__, __LINE__);
+         left_preproc = true;
+         break;
+      }
       // Skip templates and attributes
       pc = skip_template_next(pc);
 
@@ -707,7 +773,7 @@ Chunk *fix_variable_definition(Chunk *start)
       LOG_FMT(LFVD, "%s(%d):   3:text '%s', type is %s\n",
               __func__, __LINE__, pc->GetLogText(), get_token_name(pc->GetType()));
 
-      pc = skip_attribute_next(pc);
+      pc = skip_attr_prefix(pc);
 
       if (pc->IsNullChunk())
       {
@@ -745,7 +811,8 @@ Chunk *fix_variable_definition(Chunk *start)
       return(end);
    }
 
-   if (  cs.Len() == 1
+   if (  !left_preproc
+      && cs.Len() == 1
       && end->Is(E_Token::CT_BRACE_OPEN)
       && end->GetParentType() == E_Token::CT_BRACED_INIT_LIST)
    {
@@ -760,7 +827,7 @@ Chunk *fix_variable_definition(Chunk *start)
       || end->Is(E_Token::CT_FUNC_CLASS_PROTO)
       || end->Is(E_Token::CT_OPERATOR))
    {
-      return(skip_to_next_statement(end));
+      return(left_preproc ? end : skip_to_next_statement(end));
    }
    // ref_idx points to the alignable part of the variable definition
    ref_idx = cs.Len() - 1;
@@ -800,7 +867,7 @@ Chunk *fix_variable_definition(Chunk *start)
    // No type part found!
    if (ref_idx <= 0)
    {
-      return(skip_to_next_statement(end));
+      return(left_preproc ? end : skip_to_next_statement(end));
    }
    LOG_FMT(LFVD2, "%s(%d): orig line is %zu, TYPE : ", __func__, __LINE__, start->GetOrigLine());
 
@@ -818,6 +885,11 @@ Chunk *fix_variable_definition(Chunk *start)
    LOG_FMT(LFVD, "%s(%d): pc orig line is %zu, orig col is %zu\n",
            __func__, __LINE__, pc->GetOrigLine(), pc->GetOrigCol());
    mark_variable_definition(cs.Get(cs.Len() - 1)->m_pc);
+
+   if (left_preproc)
+   {
+      return(end);
+   }
 
    if (end->Is(E_Token::CT_COMMA))
    {
@@ -1003,6 +1075,9 @@ void mark_define_expressions()
                   || prev->Is(E_Token::CT_ASSIGN)
                   || prev->Is(E_Token::CT_COMPARE)
                   || prev->Is(E_Token::CT_RETURN)
+                  || prev->Is(E_Token::CT_CO_RETURN)
+                  || prev->Is(E_Token::CT_CO_AWAIT)
+                  || prev->Is(E_Token::CT_CO_YIELD)
                   || prev->Is(E_Token::CT_GOTO)
                   || prev->Is(E_Token::CT_CONTINUE)
                   || prev->Is(E_Token::CT_FPAREN_OPEN)
@@ -1117,7 +1192,11 @@ void mark_function_return_type(Chunk const *fname, Chunk *start, E_Token parent_
       // Changing words to types into tuple return types in CS.
       bool is_return_tuple = false;
 
+      // Issue #4777: the ')' of a '__declspec(...)' in front of the return type
+      // isn't a tuple return type; treating it as one left an unknown word
+      // between it and the type ('__declspec(dllexport) WINAPI int f();') a WORD.
       if (  pc->Is(E_Token::CT_PAREN_CLOSE)
+         && pc->GetParentType() != E_Token::CT_DECLSPEC
          && !pc->TestFlags(PCF_IN_PREPROC))
       {
          first           = pc->GetOpeningParen();
@@ -1886,6 +1965,9 @@ void mark_function(Chunk *pc)
                && prev->GetParentType() != E_Token::CT_MACRO_NO_INDENT
                && prev->GetParentType() != E_Token::CT_MACRO_NO_FMT_ARGS)
             || prev->Is(E_Token::CT_ASSIGN)
+            || prev->Is(E_Token::CT_CO_RETURN)
+            || prev->Is(E_Token::CT_CO_AWAIT)
+            || prev->Is(E_Token::CT_CO_YIELD)
             || prev->Is(E_Token::CT_RETURN)))
       {
          LOG_FMT(LFCN, "%s(%d): -- overriding DEF due to prev is '%s', type is %s\n",
@@ -2051,7 +2133,8 @@ void mark_function(Chunk *pc)
       bool  is_param = true;
       tmp = ref;
 
-      while (tmp != paren_close)
+      while (  tmp->IsNotNullChunk()
+            && tmp != paren_close)
       {
          // Use Npp to skip PP directives (#ifdef, #define, etc.) that may
          // appear inside function parameters at a lower level in nested contexts
@@ -2069,8 +2152,10 @@ void mark_function(Chunk *pc)
          }
          tmp = tmp2;
       }
+      const bool did_scan_params = tmp == paren_close;
 
-      if (  !is_extern
+      if (  did_scan_params
+         && !is_extern
          && is_param
          && ref != tmp)
       {
@@ -2087,7 +2172,8 @@ void mark_function(Chunk *pc)
          LOG_FMT(LFCN, "%s(%d):   3) Marked text '%s' as FUNC_CTOR_VAR on orig line %zu, orig col %zu\n",
                  __func__, __LINE__, pc->GetLogText(), pc->GetOrigLine(), pc->GetOrigCol());
       }
-      else if (pc->GetBraceLevel() > 0)
+      else if (  did_scan_params
+              && pc->GetBraceLevel() > 0)
       {
          Chunk const *br_open = pc->GetPrevType(E_Token::CT_BRACE_OPEN, pc->GetBraceLevel() - 1);
 
@@ -2106,6 +2192,7 @@ void mark_function(Chunk *pc)
                if (  p_op->IsNotNullChunk()
                   && p_op->GetParentType() != E_Token::CT_CLASS
                   && p_op->GetParentType() != E_Token::CT_STRUCT
+                  && p_op->GetParentType() != E_Token::CT_UNION    // Issue #4795
                   && p_op->GetParentType() != E_Token::CT_NAMESPACE)
                {
                   pc->SetType(E_Token::CT_FUNC_CTOR_VAR);
@@ -2148,7 +2235,14 @@ void mark_function(Chunk *pc)
 
          if (a->GetParentType() == E_Token::CT_NONE)
          {
-            a->SetParentType(E_Token::CT_FUNC_DEF);
+            // Issue #4777: use the actual declaration kind (FUNC_PROTO,
+            // FUNC_DEF, FUNC_CLASS_PROTO, ...) instead of hardcoding
+            // FUNC_DEF -- otherwise a prefix specifier that this loop
+            // reaches before mark_function_return_type() gets a chance to
+            // re-stamp it correctly (e.g. '__declspec(...)' or a preceding
+            // 'template<...>' clause) is left mismatched with the rest of
+            // the declaration whenever it's actually a prototype.
+            a->SetParentType(pc->GetType());
          }
          // if token has PCF_STMT_START set, exit the loop
          PcfFlags f = a->GetFlags();
@@ -2160,6 +2254,42 @@ void mark_function(Chunk *pc)
             break;
          }
          a = a->GetPrevNcNnl();
+      }
+
+      // Issue #4777: brace_cleanup() skips attribute chunks when it assigns the
+      // statement start, so the walk above stops at the chunk *after* a leading
+      // '[[...]]' (or at the '(' of '__attribute__((...))') and never stamps the
+      // attribute itself -- which is the real first chunk of the statement and
+      // what the blank-line logic inspects. Stamp those prefixes as well.
+      if (a->IsNotNullChunk())
+      {
+         Chunk *before = a->GetPrevNcNnl();
+
+         if (  a->Is(E_Token::CT_FPAREN_OPEN)
+            && a->GetParentType() == E_Token::CT_ATTRIBUTE
+            && before->Is(E_Token::CT_ATTRIBUTE))
+         {
+            // the '__attribute__' keyword belonging to that '('
+            if (before->GetParentType() == E_Token::CT_NONE)
+            {
+               before->SetParentType(pc->GetType());
+            }
+            before = before->GetPrevNcNnl();
+         }
+         Chunk *begin = skip_attr_prefix_prev(before);
+
+         if (skip_attr_prefix(begin) != begin)
+         {
+            Chunk const *stop = before->GetNextNcNnl();
+
+            for (Chunk *tmp_a = begin; tmp_a->IsNotNullChunk() && tmp_a != stop; tmp_a = tmp_a->GetNextNcNnl())
+            {
+               if (tmp_a->GetParentType() == E_Token::CT_NONE)
+               {
+                  tmp_a->SetParentType(pc->GetType());
+               }
+            }
+         }
       }
       flag_parens(paren_open, PCF_IN_FCN_DEF, E_Token::CT_FPAREN_OPEN, pc->GetType(), false);
    }

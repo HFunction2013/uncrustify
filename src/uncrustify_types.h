@@ -50,7 +50,7 @@
 
 
 //! Brace stage enum used in brace_cleanup
-enum class E_BraceStage : unsigned int
+enum class E_BraceStage : size_t
 {
    // see also: const char *get_brace_stage_name(E_BraceStage brace_stage)
    NONE,
@@ -68,7 +68,7 @@ enum class E_BraceStage : unsigned int
 };
 
 
-enum class E_CharEncoding : unsigned int
+enum class E_CharEncoding : size_t
 {
    // see also: const char *get_char_encoding(E_CharEncoding encoding)
    ASCII,     //! 0-127
@@ -78,13 +78,12 @@ enum class E_CharEncoding : unsigned int
    UTF16_BE   //! utf 16 bit wide, big endian
 };
 
-enum class tracking_type_e : unsigned int
+enum class tracking_type_e : size_t
 {
    // see also: const char *get_tracking_type_e_name(tracking_type_e type)
    TT_NONE,
    TT_SPACE,
-   TT_NEWLINE,
-   TT_START
+   TT_NEWLINE
 };
 
 class Chunk; //forward declaration
@@ -133,12 +132,18 @@ struct LineSkipConfig
    size_t empty_lines;
    size_t pp_lines;
    size_t cmt_lines;
+   bool   pp_excludes_define; ///< when true, CT_PP_DEFINE tokens are not counted as PP lines
 };
 
 
 // for debugging purpose only
-typedef std::pair<size_t, char *>   TrackNumber;   // track for "trackNumber" and "rule"
-typedef std::vector<TrackNumber>    TrackList;     // list of tracks
+// for Space option(s)
+typedef std::pair<size_t, char *>     TrackNumber_SP; // track for "trackNumber" and "rule"
+typedef std::vector<TrackNumber_SP>   TrackList_SP;   // list of tracks
+
+// make a protocol of the track
+void protocol_track_SP(Chunk *pc);
+
 
 ////! list of all programming languages Uncrustify supports
 //enum lang_flag_e
@@ -163,7 +168,7 @@ typedef std::vector<TrackNumber>    TrackList;     // list of tracks
 //};
 
 //! Pattern classes for special keywords
-enum class pattern_class_e : unsigned int
+enum class pattern_class_e : size_t
 {
    // see also: const char *get_pattern_class(pattern_class_e p_class)
    NONE,
@@ -220,7 +225,7 @@ struct MemoryFile
       , encoding(E_CharEncoding::ASCII) {}
 };
 
-enum class unc_stage_e : unsigned int
+enum class unc_stage_e : size_t
 {
    // see also: const char *get_unc_stage_name(unc_stage_e unc_stage)
    TOKENIZE,
