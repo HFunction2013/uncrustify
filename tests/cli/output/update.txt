@@ -824,6 +824,7 @@ cmt_insert_oc_msg_header        = ""
 cmt_insert_before_preproc       = false
 cmt_insert_before_inlines       = true
 cmt_insert_before_ctor_dtor     = false
+eat_comments                    = false
 mod_full_brace_do               = ignore
 mod_full_brace_for              = ignore
 mod_full_brace_function         = ignore
