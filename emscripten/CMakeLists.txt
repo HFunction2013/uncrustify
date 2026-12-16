@@ -50,7 +50,7 @@ else()
   )
   foreach(header ${headers})
     string(TOUPPER "${header}" header_uc)
-    string(REGEX REPLACE "[^A‑Z0‑9_]" "_" include_var "HAVE_${header_uc}")
+    string(REGEX REPLACE "[^A-Z0-9_]" "_" include_var "HAVE_${header_uc}")
     check_include_file_cxx("${header}" ${include_var})
     if(${include_var})
       list(APPEND avail_headers ${header})
@@ -71,7 +71,7 @@ else()
   )
   foreach(symbol ${symbols})
     string(TOUPPER "${symbol}" symbol_uc)
-    string(REGEX REPLACE "[^A‑Z0‑9_]" "_" symbol_var "HAVE_${symbol_uc}")
+    string(REGEX REPLACE "[^A-Z0-9_]" "_" symbol_var "HAVE_${symbol_uc}")
     check_cxx_symbol_exists("${symbol}" "${avail_headers}" ${symbol_var})
     unset(symbol_var)
     unset(symbol_uc)
@@ -80,7 +80,7 @@ else()
   unset(avail_headers)
   check_type_size(_Bool _BOOL LANGUAGE C)
   # Emscripten: CMake compile checks fail due to sysroot setup,
-  # but all standard headers/functions are available. Force‑set them.
+  # but all standard headers/functions are available. Force-set them.
   set(HAVE_INTTYPES_H 1)
   set(HAVE_MEMORY_H 1)
   set(HAVE_STDINT_H 1)
@@ -103,32 +103,48 @@ else()
   set(STDC_HEADERS 1)
   set(PACKAGE "uncrustify")
   set(PACKAGE_NAME "uncrustify")
-  set(PACKAGE_VERSION "0.83.0")
-  set(PACKAGE_STRING "uncrustify 0.83.0")
+  set(PACKAGE_VERSION "0.84.0")
+  set(PACKAGE_STRING "uncrustify 0.84.0")
   set(PACKAGE_BUGREPORT "")
   set(PACKAGE_TARNAME "uncrustify")
   set(PACKAGE_URL "")
-  set(VERSION "0.83.0")
+  set(VERSION "0.84.0")
   configure_file("${unc_projdir}/src/config.h.in" config.h @ONLY)
 endif()
 #
 # Generate uncrustify_version.h
 #
-set(CURRENT_VERSION "Uncrustify‑0.69.0_f")
+set(UNCRUSTIFY_VERSION "0.84.0_f")
+
 option(NoGitVersionString "Do not use make_version.py and git to build a version string" OFF)
 if(NoGitVersionString)
+  string(REGEX MATCH "^([0-9]+)\\.([0-9]+)\\.([0-9]+)" _ver_match "${UNCRUSTIFY_VERSION}")
+  if(NOT _ver_match)
+    message(FATAL_ERROR
+      "Could not parse major.minor.patch out of UNCRUSTIFY_VERSION "
+      "'${UNCRUSTIFY_VERSION}'; cannot derive VER_MAJOR/VER_MINOR/VER_PATCH "
+      "for uncrustify.rc")
+  endif()
+  set(VER_MAJOR ${CMAKE_MATCH_1})
+  set(VER_MINOR ${CMAKE_MATCH_2})
+  set(VER_PATCH ${CMAKE_MATCH_3})
+  set(VER_STRING "${VER_MAJOR}.${VER_MINOR}.${VER_PATCH}")
+
   configure_file("${unc_projdir}/src/uncrustify_version.h.in" "${PROJECT_BINARY_DIR}/uncrustify_version.h" @ONLY)
+  add_custom_target(generate_version_header) # Dummy target
 else()
   # Add target to generate version header;
   # do this every build to ensure git SHA is up to date
   add_custom_target(generate_version_header
-    ${CMAKE_COMMAND}
-    -D PYTHON_EXECUTABLE:STRING=${PYTHON_EXECUTABLE}
-    -D SOURCE_DIR:PATH="${unc_projdir}"
-    -D INPUT:PATH="${unc_projdir}/src/uncrustify_version.h.in"
-    -D OUTPUT:PATH="${PROJECT_BINARY_DIR}/uncrustify_version.h"
-    -D CURRENT_VERSION:STRING="CURRENT_VERSION"
-    -P ${unc_projdir}/cmake/GenerateVersionHeader.cmake
+    BYPRODUCTS "${PROJECT_BINARY_DIR}/uncrustify_version.h"
+    COMMAND
+      ${CMAKE_COMMAND}
+      -D PYTHON_EXECUTABLE:STRING=${PYTHON_EXECUTABLE}
+      -D SOURCE_DIR:PATH="${unc_projdir}"
+      -D INPUT:PATH="${unc_projdir}/src/uncrustify_version.h.in"
+      -D OUTPUT:PATH="${PROJECT_BINARY_DIR}/uncrustify_version.h"
+      -D UNCRUSTIFY_VERSION:STRING="${UNCRUSTIFY_VERSION}"
+      -P ${unc_projdir}/cmake/GenerateVersionHeader.cmake
     COMMENT "Generating version header"
   )
   set_source_files_properties(
@@ -188,7 +204,7 @@ py_gen(option_enum.cpp
   option_enum.cpp.in
 )
 # ------------------------------------------------------------------------------
-# 使用GLOB_RECURSE递归获取全部src下cpp，修复子目录漏编译
+# Use GLOB_RECURSE to collect all .cpp files under src, including subdirectories
 FILE(GLOB_RECURSE unc_infiles
     "${unc_projdir}/src/*.cpp"
 )
@@ -237,7 +253,7 @@ SET_TARGET_PROPERTIES(${project_name}
                     "
 )
 # ------------------------------------------------------------------------------
-# add file post/pre‑fix (disabled: breaks modern emscripten output)
+# add file post/pre-fix (disabled: breaks modern emscripten output)
 # add_custom_command(TARGET ${project_name}
 #                    POST_BUILD
 #                    COMMAND ${CMAKE_COMMAND} -Dunc_targetfile:FILEPATH=$<TARGET_FILE:${project_name}>

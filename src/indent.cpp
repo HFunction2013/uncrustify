@@ -9,6 +9,7 @@
 #include "indent.h"
 
 #include "align/align.h"
+#include "align/func_params.h"
 #include "align/quick_align_again.h"
 #include "align/trailing_comments.h"
 #include "ifdef_over_whole_file.h"
@@ -259,6 +260,17 @@ enum class indent_mode_e : int
 };
 
 
+//! see get_moved_func_params_lines()
+//! Never reset: callers compare it with a value read earlier, only the difference matters.
+static size_t moved_func_params_lines = 0;
+
+
+size_t get_moved_func_params_lines()
+{
+   return(moved_func_params_lines);
+}
+
+
 void align_to_column(Chunk *pc, size_t column)
 {
    LOG_FUNC_ENTRY();
@@ -276,6 +288,9 @@ void align_to_column(Chunk *pc, size_t column)
    size_t    min_col   = column;
 
    pc->SetColumn(column);
+
+   // open parenthesis of a prototype, on this line, not yet closed
+   Chunk *func_params_paren = is_func_params_paren(pc) ? pc : Chunk::NullChunkPtr;
 
    do
    {
@@ -304,8 +319,11 @@ void align_to_column(Chunk *pc, size_t column)
 
       if (almod == align_mode_e::KEEP_ABS)
       {
-         // Keep same absolute column
-         pc->SetColumn(max(pc->GetOrigCol(), min_col));
+         // Keep same absolute column, but not before the end of the previous
+         // chunk (when it is on a single line): min_col does not know the
+         // spaces kept larger than the minimum before the comment
+         const size_t prev_end = (prev->GetNlCount() == 0) ? prev->GetColumn() + min_delta : 0;
+         pc->SetColumn(max(pc->GetOrigCol(), max(min_col, prev_end)));
       }
       else if (almod == align_mode_e::KEEP_REL)
       {
@@ -328,8 +346,27 @@ void align_to_column(Chunk *pc, size_t column)
               (almod == align_mode_e::KEEP_ABS) ? "abs" :
               (almod == align_mode_e::KEEP_REL) ? "rel" : "sft",
               pc->GetLogText(), get_token_name(pc->GetType()), pc->GetOrigLine(), pc->GetColumn(), pc->GetOrigCol());
+
+      if (func_params_paren->IsNullChunk())
+      {
+         if (is_func_params_paren(pc))
+         {
+            func_params_paren = pc;
+         }
+      }
+      else if (  pc->Is(E_Token::CT_FPAREN_CLOSE)
+              && pc->GetLevel() == func_params_paren->GetLevel())
+      {
+         func_params_paren = Chunk::NullChunkPtr;
+      }
    } while (  pc->IsNotNullChunk()
            && pc->GetNlCount() == 0);
+
+   if (func_params_paren->IsNotNullChunk())
+   {
+      // the parameters continue on the next lines, which were not moved
+      moved_func_params_lines++;
+   }
 } // align_to_column
 
 
@@ -582,7 +619,7 @@ static void quick_indent_again()
 }
 
 
-void indent_text()
+void indent_text(bool align_again)
 {
    LOG_FUNC_ENTRY();
    bool   did_newline = true;
@@ -2933,6 +2970,21 @@ void indent_text()
                {
                   frm.top().SetIndent(get_indent_first_continue(pc->GetNext()));
                }
+               else if (  !indent_bool_more
+                       && pc->Is(E_Token::CT_ANGLE_OPEN)
+                       && pc->GetLevel() == pc->GetBraceLevel()
+                       && language_is_set(lang_flag_e::LANG_CPP)
+                       && frm.prev().GetOpenToken() == E_Token::CT_CLASS_COLON
+                       && !options::indent_class_colon()
+                       && frm.prev().GetOpenChunk()->IsOnSameLine(pc)
+                       && !frm.prev().GetOpenChunk()->GetPrevNc()->IsNewline())
+               {
+                  // An inline base-specifier colon should not add a second
+                  // indentation level before the template continuation.
+                  const auto &base = frm.at(frm.size() - 3);
+                  frm.top().SetIndent(base.GetIndentTmp());
+                  frm.top().SetIndentTab(base.GetIndentTab());
+               }
                else if (!indent_bool_more)
                {
                   frm.top().SetIndent(frm.prev().GetIndent());
@@ -4374,8 +4426,11 @@ null_pc:
       exit(EX_IOERR);
    }
 
-   LOG_FMT(LINDLINE, "%s(%d): before quick_align_again\n", __func__, __LINE__);
-   quick_align_again();
+   if (align_again)
+   {
+      LOG_FMT(LINDLINE, "%s(%d): before quick_align_again\n", __func__, __LINE__);
+      quick_align_again();
+   }
    quick_indent_again();
    LOG_FMT(LINDLINE, "%s(%d): after quick_align_again\n", __func__, __LINE__);
 } // indent_text

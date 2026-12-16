@@ -108,6 +108,7 @@ struct AlignmentData
    size_t star_style;  //! AlignStack.m_star_style
    size_t amp_style;   //! AlignStack.m_amp_style
    int    gap;         //! AlignStack.m_gap
+   bool   ref_prev;    //! AlignStack.m_ref_prev
 
    /*
     * col_adj is the amount to alter the column for the token.
@@ -142,7 +143,7 @@ typedef std::pair<size_t, char *>     TrackNumber_SP; // track for "trackNumber"
 typedef std::vector<TrackNumber_SP>   TrackList_SP;   // list of tracks
 
 // make a protocol of the track
-void protocol_track_SP(Chunk *pc);
+void protocol_track_SP(Chunk const *pc);
 
 
 ////! list of all programming languages Uncrustify supports

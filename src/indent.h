@@ -15,8 +15,11 @@
  * Change the top-level indentation only by changing the column member in
  * the chunk structures.
  * The level indicator must already be set.
+ *
+ * @param align_again  whether to apply the existing alignments again at the end
+ *                     (see quick_align_again())
  */
-void indent_text();
+void indent_text(bool align_again = true);
 
 
 /**
@@ -41,6 +44,15 @@ void indent_to_column(Chunk *pc, size_t column);
  * @param column  desired column
  */
 void align_to_column(Chunk *pc, size_t column);
+
+
+/**
+ * Returns how many times align_to_column() has moved a line that ends inside
+ * the parameter list of a prototype handled by align_func_params().
+ * The continuation lines of such a prototype keep their old column until the
+ * next indent_text().
+ */
+size_t get_moved_func_params_lines();
 
 
 #endif /* INDENT_H_INCLUDED */
