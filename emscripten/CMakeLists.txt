@@ -50,7 +50,7 @@ else()
   )
   foreach(header ${headers})
     string(TOUPPER "${header}" header_uc)
-    string(REGEX REPLACE "[^A‑Z0‑9_]" "_" include_var "HAVE_${header_uc}")
+    string(REGEX REPLACE "[^A-Z0-9_]" "_" include_var "HAVE_${header_uc}")
     check_include_file_cxx("${header}" ${include_var})
     if(${include_var})
       list(APPEND avail_headers ${header})
@@ -71,7 +71,7 @@ else()
   )
   foreach(symbol ${symbols})
     string(TOUPPER "${symbol}" symbol_uc)
-    string(REGEX REPLACE "[^A‑Z0‑9_]" "_" symbol_var "HAVE_${symbol_uc}")
+    string(REGEX REPLACE "[^A-Z0-9_]" "_" symbol_var "HAVE_${symbol_uc}")
     check_cxx_symbol_exists("${symbol}" "${avail_headers}" ${symbol_var})
     unset(symbol_var)
     unset(symbol_uc)
@@ -80,7 +80,7 @@ else()
   unset(avail_headers)
   check_type_size(_Bool _BOOL LANGUAGE C)
   # Emscripten: CMake compile checks fail due to sysroot setup,
-  # but all standard headers/functions are available. Force‑set them.
+  # but all standard headers/functions are available. Force-set them.
   set(HAVE_INTTYPES_H 1)
   set(HAVE_MEMORY_H 1)
   set(HAVE_STDINT_H 1)
@@ -114,7 +114,7 @@ endif()
 #
 # Generate uncrustify_version.h
 #
-set(CURRENT_VERSION "Uncrustify‑0.69.0_f")
+set(CURRENT_VERSION "Uncrustify-0.69.0_f")
 option(NoGitVersionString "Do not use make_version.py and git to build a version string" OFF)
 if(NoGitVersionString)
   configure_file("${unc_projdir}/src/uncrustify_version.h.in" "${PROJECT_BINARY_DIR}/uncrustify_version.h" @ONLY)
@@ -188,7 +188,7 @@ py_gen(option_enum.cpp
   option_enum.cpp.in
 )
 # ------------------------------------------------------------------------------
-# 使用GLOB_RECURSE递归获取全部src下cpp，修复子目录漏编译
+# Use GLOB_RECURSE to collect all .cpp files under src, including subdirectories
 FILE(GLOB_RECURSE unc_infiles
     "${unc_projdir}/src/*.cpp"
 )
@@ -237,7 +237,7 @@ SET_TARGET_PROPERTIES(${project_name}
                     "
 )
 # ------------------------------------------------------------------------------
-# add file post/pre‑fix (disabled: breaks modern emscripten output)
+# add file post/pre-fix (disabled: breaks modern emscripten output)
 # add_custom_command(TARGET ${project_name}
 #                    POST_BUILD
 #                    COMMAND ${CMAKE_COMMAND} -Dunc_targetfile:FILEPATH=$<TARGET_FILE:${project_name}>
