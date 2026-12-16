@@ -103,32 +103,48 @@ else()
   set(STDC_HEADERS 1)
   set(PACKAGE "uncrustify")
   set(PACKAGE_NAME "uncrustify")
-  set(PACKAGE_VERSION "0.83.0")
-  set(PACKAGE_STRING "uncrustify 0.83.0")
+  set(PACKAGE_VERSION "0.84.0")
+  set(PACKAGE_STRING "uncrustify 0.84.0")
   set(PACKAGE_BUGREPORT "")
   set(PACKAGE_TARNAME "uncrustify")
   set(PACKAGE_URL "")
-  set(VERSION "0.83.0")
+  set(VERSION "0.84.0")
   configure_file("${unc_projdir}/src/config.h.in" config.h @ONLY)
 endif()
 #
 # Generate uncrustify_version.h
 #
-set(CURRENT_VERSION "Uncrustify-0.69.0_f")
+set(UNCRUSTIFY_VERSION "0.84.0_f")
+
 option(NoGitVersionString "Do not use make_version.py and git to build a version string" OFF)
 if(NoGitVersionString)
+  string(REGEX MATCH "^([0-9]+)\\.([0-9]+)\\.([0-9]+)" _ver_match "${UNCRUSTIFY_VERSION}")
+  if(NOT _ver_match)
+    message(FATAL_ERROR
+      "Could not parse major.minor.patch out of UNCRUSTIFY_VERSION "
+      "'${UNCRUSTIFY_VERSION}'; cannot derive VER_MAJOR/VER_MINOR/VER_PATCH "
+      "for uncrustify.rc")
+  endif()
+  set(VER_MAJOR ${CMAKE_MATCH_1})
+  set(VER_MINOR ${CMAKE_MATCH_2})
+  set(VER_PATCH ${CMAKE_MATCH_3})
+  set(VER_STRING "${VER_MAJOR}.${VER_MINOR}.${VER_PATCH}")
+
   configure_file("${unc_projdir}/src/uncrustify_version.h.in" "${PROJECT_BINARY_DIR}/uncrustify_version.h" @ONLY)
+  add_custom_target(generate_version_header) # Dummy target
 else()
   # Add target to generate version header;
   # do this every build to ensure git SHA is up to date
   add_custom_target(generate_version_header
-    ${CMAKE_COMMAND}
-    -D PYTHON_EXECUTABLE:STRING=${PYTHON_EXECUTABLE}
-    -D SOURCE_DIR:PATH="${unc_projdir}"
-    -D INPUT:PATH="${unc_projdir}/src/uncrustify_version.h.in"
-    -D OUTPUT:PATH="${PROJECT_BINARY_DIR}/uncrustify_version.h"
-    -D CURRENT_VERSION:STRING="CURRENT_VERSION"
-    -P ${unc_projdir}/cmake/GenerateVersionHeader.cmake
+    BYPRODUCTS "${PROJECT_BINARY_DIR}/uncrustify_version.h"
+    COMMAND
+      ${CMAKE_COMMAND}
+      -D PYTHON_EXECUTABLE:STRING=${PYTHON_EXECUTABLE}
+      -D SOURCE_DIR:PATH="${unc_projdir}"
+      -D INPUT:PATH="${unc_projdir}/src/uncrustify_version.h.in"
+      -D OUTPUT:PATH="${PROJECT_BINARY_DIR}/uncrustify_version.h"
+      -D UNCRUSTIFY_VERSION:STRING="${UNCRUSTIFY_VERSION}"
+      -P ${unc_projdir}/cmake/GenerateVersionHeader.cmake
     COMMENT "Generating version header"
   )
   set_source_files_properties(
