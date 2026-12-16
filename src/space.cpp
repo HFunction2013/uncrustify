@@ -19,6 +19,7 @@
 #include "space.h"
 
 #include "add_space_table.h"
+#include "align/func_proto.h"
 #include "for_section.h"
 #include "log_rules.h"
 #include "options.h"
@@ -3727,7 +3728,25 @@ const char *decode_IARF(iarf_e av)
 
 static iarf_e do_space_ensured(Chunk *first, Chunk *second, int &min_sp)
 {
-   return(ensure_force_space(first, second, do_space(first, second, min_sp)));
+   iarf_e av = do_space(first, second, min_sp);
+
+   // align_func_proto_paren sets the space before the open parenthesis: with
+   // 'ignore', the space added by the alignment would be kept on the next run.
+   // After a comment, one space is kept.
+   if (  av == IARF_IGNORE
+      && func_proto_paren_is_aligned(second))
+   {
+      log_rule("align_func_proto_paren");
+      av = first->IsComment() ? IARF_FORCE : IARF_REMOVE;
+   }
+   else if (  av == IARF_IGNORE
+           && func_proto_brace_is_aligned(second))
+   {
+      // same for the open brace of a single-line function, with one space
+      log_rule("align_func_proto_paren");
+      av = IARF_FORCE;
+   }
+   return(ensure_force_space(first, second, av));
 }
 
 
@@ -3966,8 +3985,25 @@ void space_text()
          case IARF_IGNORE:
 
             // Keep the same relative spacing, if possible
-            if (  next->GetOrigCol() >= pc->GetOrigColEnd()
-               && pc->GetOrigColEnd() != 0)
+            if (  pc->Is(E_Token::CT_VBRACE_OPEN)
+               && pc->GetOrigColEnd() == pc->GetOrigCol())
+            {
+               // The virtual brace is where the chunk before it ended: keep the
+               // original spacing from there. The original column of the next
+               // chunk would not take into account the spaces changed before it
+               // on the line.
+               if (  next->GetOrigLine() == pc->GetOrigLine()
+                  && next->GetOrigCol() >= pc->GetOrigCol())
+               {
+                  column += next->GetOrigCol() - pc->GetOrigCol();
+               }
+               else
+               {
+                  column = next->GetOrigCol();
+               }
+            }
+            else if (  next->GetOrigCol() >= pc->GetOrigColEnd()
+                    && pc->GetOrigColEnd() != 0)
             {
                column += next->GetOrigCol() - pc->GetOrigColEnd();
             }
